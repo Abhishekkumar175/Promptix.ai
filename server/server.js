@@ -1,6 +1,14 @@
+import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, ".env") });
+dotenv.config({ path: path.resolve(process.cwd(), "server/.env") });
+
 import express from "express";
 import cors from "cors";
-import "dotenv/config";
 import { clerkMiddleware } from "@clerk/express";
 import chatRouter from "./routes/chatRoutes.js";
 import templateRouter from "./routes/templateRoutes.js";
