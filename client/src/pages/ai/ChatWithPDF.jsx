@@ -196,13 +196,15 @@ export default function ChatWithPDF() {
       if (!res.success) throw new Error(res.message);
 
       const newFileId = res.file.id;
-      setUploadStatusText("Processing with Gemini 1M Context...");
+      setUploadStatusText("Processing document intelligence...");
 
-      // Poll until status is 'ready'
+      // Poll until status is 'ready' (with 30s max timeout)
+      let pollAttempts = 0;
       const pollInterval = setInterval(async () => {
+        pollAttempts++;
         try {
           const statusRes = await api.get(`/api/pdf/files/${newFileId}/status`);
-          if (statusRes.file?.status === "ready") {
+          if (statusRes.file?.status === "ready" || pollAttempts >= 20) {
             clearInterval(pollInterval);
             setIsUploading(false);
             setUploadStatusText("");
@@ -221,6 +223,11 @@ export default function ChatWithPDF() {
           }
         } catch (e) {
           console.error("Status poll error:", e);
+          if (pollAttempts >= 15) {
+            clearInterval(pollInterval);
+            setIsUploading(false);
+            loadFiles();
+          }
         }
       }, 1500);
     } catch (err) {
@@ -505,9 +512,19 @@ export default function ChatWithPDF() {
               <Loader2 size={32} className="animate-spin text-cyan-400" />
             </div>
             <h3 className="text-lg font-bold text-white mb-2">Analyzing Document</h3>
-            <p className="text-sm text-gray-400 max-w-sm">
+            <p className="text-sm text-gray-400 max-w-sm mb-4">
               {uploadStatusText || "Extracting pages, tables, and building Gemini 1M intelligence context..."}
             </p>
+            <button
+              onClick={() => {
+                setIsUploading(false);
+                setUploadStatusText("");
+                loadFiles();
+              }}
+              className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-gray-300 hover:text-white transition-all cursor-pointer"
+            >
+              Cancel / Reload
+            </button>
           </div>
         )}
 
