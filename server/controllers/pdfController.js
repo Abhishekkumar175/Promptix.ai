@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import sql from "../configs/db.js";
+import { uploadBufferToCloudinary } from "../configs/cloudinary.js";
 import { processDocument } from "../services/pdfService.js";
 import { streamDocumentChat } from "../services/geminiService.js";
 
@@ -29,9 +30,26 @@ export const uploadPDF = async (req, res) => {
       RETURNING *
     `;
 
-    // Save physical file to disk for previewing
+    // Save physical file to disk as temporary fallback for fast previewing
     const diskPath = path.join(UPLOADS_DIR, `${file.id}.pdf`);
     await fs.promises.writeFile(diskPath, buffer);
+
+    // Upload to Cloudinary in background for permanent cloud storage
+    uploadBufferToCloudinary(buffer, originalname)
+      .then(async (cRes) => {
+        if (cRes?.secure_url) {
+          await sql`
+            UPDATE pdf_files
+            SET file_url = ${cRes.secure_url},
+                cloudinary_public_id = ${cRes.public_id}
+            WHERE id = ${file.id}
+          `;
+          console.log(`✓ Cloudinary upload success: ${cRes.secure_url}`);
+        }
+      })
+      .catch((cErr) => {
+        console.warn("Cloudinary upload bypassed (using local storage):", cErr.message);
+      });
 
     // Process text extraction asynchronously
     processDocument({ fileId: file.id, buffer, mimeType: mimetype })
@@ -63,7 +81,7 @@ export const listFiles = async (req, res) => {
   try {
     const { userId } = req.auth();
     const files = await sql`
-      SELECT id, file_name, file_size, page_count, status, created_at, updated_at
+      SELECT id, file_name, file_size, page_count, status, file_url, created_at, updated_at
       FROM pdf_files
       WHERE user_id = ${userId}
       ORDER BY updated_at DESC, created_at DESC
@@ -102,7 +120,7 @@ export const viewPDF = async (req, res) => {
     const { fileId } = req.params;
 
     const [file] = await sql`
-      SELECT id, file_name FROM pdf_files
+      SELECT id, file_name, file_url FROM pdf_files
       WHERE id = ${fileId} AND user_id = ${userId}
     `;
 
@@ -111,13 +129,18 @@ export const viewPDF = async (req, res) => {
     }
 
     const diskPath = path.join(UPLOADS_DIR, `${fileId}.pdf`);
-    if (!fs.existsSync(diskPath)) {
-      return res.status(404).json({ success: false, message: "Physical PDF file not found on server." });
+    if (fs.existsSync(diskPath)) {
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(file.file_name)}"`);
+      return res.sendFile(diskPath);
     }
 
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(file.file_name)}"`);
-    res.sendFile(diskPath);
+    // Fallback: If local file is missing, stream/redirect to Cloudinary cloud URL
+    if (file.file_url) {
+      return res.redirect(file.file_url);
+    }
+
+    return res.status(404).json({ success: false, message: "Physical PDF file not found on server or cloud." });
   } catch (err) {
     console.error("View PDF error:", err);
     res.status(500).json({ success: false, message: err.message });
