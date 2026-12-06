@@ -18,6 +18,11 @@ export const auth = async (req, res, next) => {
 
     req.plan = plan;
     req.free_usage = free_usage;
+    req.userDisplayName =
+      [user.firstName, user.lastName].filter(Boolean).join(" ") ||
+      user.username ||
+      user.emailAddresses?.[0]?.emailAddress?.split("@")[0] ||
+      "Promptix Creator";
 
     next();
   } catch (error) {
