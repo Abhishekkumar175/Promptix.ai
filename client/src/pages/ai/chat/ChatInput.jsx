@@ -1,9 +1,19 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Square } from "lucide-react";
 
-export default function ChatInput({ onSend, isTyping, onStop }) {
+export default function ChatInput({ onSend, isTyping, onStop, prefillPrompt, onPrefillConsumed }) {
   const [text, setText] = useState("");
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (prefillPrompt) {
+      setText(prefillPrompt);
+      onPrefillConsumed?.();
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 100);
+    }
+  }, [prefillPrompt, onPrefillConsumed]);
 
   useEffect(() => {
     if (inputRef.current) {

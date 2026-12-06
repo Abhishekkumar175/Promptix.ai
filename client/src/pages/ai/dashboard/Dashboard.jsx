@@ -26,8 +26,9 @@ export default function Dashboard() {
   const quickActions = [
     { title: "Start AI Chat", desc: "Interact with our smartest model", icon: MessageCircle, path: "/ai/chat", color: "from-violet-600 to-indigo-600", shadow: "shadow-violet-500/20" },
     { title: "Chat with PDF", desc: "Analyze any document instantly", icon: FileText, path: "/ai/pdf", color: "from-amber-600 to-orange-600", shadow: "shadow-amber-500/20" },
-    { title: "Review Resume", desc: "ATS score & AI feedback", icon: FileSearch, path: "/ai/review", color: "from-emerald-600 to-teal-600", shadow: "shadow-emerald-500/20" },
-    { title: "Prompt Templates", desc: "Access high-value academic logic", icon: LayoutTemplate, path: "/ai/templates", color: "from-cyan-600 to-blue-600", shadow: "shadow-cyan-500/20" }
+    { title: "Mock Interview", desc: "Real-time AI recruiter prep", icon: Zap, path: "/ai/interview", color: "from-emerald-600 to-teal-600", shadow: "shadow-emerald-500/20" },
+    { title: "Review Resume", desc: "ATS score & AI feedback", icon: FileSearch, path: "/ai/review", color: "from-violet-600 to-purple-600", shadow: "shadow-violet-500/20" },
+    { title: "Prompt Community", desc: "Explore & share AI prompts", icon: LayoutTemplate, path: "/ai/community", color: "from-cyan-600 to-blue-600", shadow: "shadow-cyan-500/20" }
   ];
 
   return (
@@ -87,7 +88,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold tracking-widest text-gray-400 uppercase">Quick Tools</h2>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
                 {quickActions.map((action, i) => (
                   <Link 
                     key={i} 

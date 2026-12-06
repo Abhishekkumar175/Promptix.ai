@@ -10,7 +10,7 @@ export default function TopNavbar() {
   else if (location.pathname.includes("pdf")) pageTitle = "Chat with PDF";
   else if (location.pathname.includes("review")) pageTitle = "Resume Reviewer";
   else if (location.pathname.includes("interview")) pageTitle = "Mock Interview";
-  else if (location.pathname.includes("community")) pageTitle = "Promptix Community";
+  else if (location.pathname.includes("community") || location.pathname.includes("templates")) pageTitle = "Prompt Community";
 
   return (
     <header className="

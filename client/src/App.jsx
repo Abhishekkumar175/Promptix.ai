@@ -41,6 +41,7 @@ export default function App() {
         <Route path="pdf" element={<ChatWithPDF />} />
         <Route path="interview" element={<MockInterview />} />
         <Route path="community" element={<CommunityPage />} />
+        <Route path="templates" element={<CommunityPage />} />
       </Route>
     </Routes>
   );

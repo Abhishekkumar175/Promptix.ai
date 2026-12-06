@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useChat } from "../../../context/ChatContext";
 import ChatWindow from "./ChatWindow";
 import ChatInput from "./ChatInput";
@@ -29,8 +30,25 @@ export default function ChatPage() {
     regenerateLastResponse,
   } = useChat();
 
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [prefillPrompt, setPrefillPrompt] = useState("");
   const activeThread = threads.find((t) => t.id === activeThreadId);
+
+  // Consume prompt passed from Community Prompt Hub
+  useEffect(() => {
+    if (location.state?.prefillPrompt) {
+      setPrefillPrompt(location.state.prefillPrompt);
+      createNewChat();
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, navigate, createNewChat]);
+
+  const handlePrefillConsumed = useCallback(() => {
+    setPrefillPrompt("");
+  }, []);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -112,6 +130,8 @@ export default function ChatPage() {
             onSend={sendMessage}
             isTyping={isStreaming}
             onStop={stopGeneration}
+            prefillPrompt={prefillPrompt}
+            onPrefillConsumed={handlePrefillConsumed}
           />
         </div>
       </div>
