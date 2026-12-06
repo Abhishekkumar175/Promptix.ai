@@ -4,17 +4,23 @@ import {
   getTemplates,
   getCategories,
   getTemplate,
+  createTemplate,
+  toggleLikeTemplate,
   useTemplate,
+  deleteTemplate,
 } from "../controllers/templateController.js";
 
 const router = express.Router();
 
-// Public routes (no auth needed to browse templates)
+// Public browse routes (req.auth still parsed via clerkMiddleware if logged in)
 router.get("/", getTemplates);
 router.get("/categories", getCategories);
 router.get("/:id", getTemplate);
 
-// Auth required to track usage
+// Auth required for publishing, liking, using, and deleting
+router.post("/", auth, createTemplate);
+router.post("/:id/like", auth, toggleLikeTemplate);
 router.post("/:id/use", auth, useTemplate);
+router.delete("/:id", auth, deleteTemplate);
 
 export default router;
