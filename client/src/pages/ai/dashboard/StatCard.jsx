@@ -1,52 +1,109 @@
-export default function StatCard({ title, value, icon, color }) {
-  // Extract base color name (e.g. "violet", "emerald", "fuchsia") to construct dynamic Tailwind classes
-  const match = color.match(/from-([a-z]+)-/);
-  const baseColor = match ? match[1] : "violet";
+import { Link } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 
-  // Create explicit static classes since dynamically building tailwind class names at runtime can prevent tailwind compiler from catching them
-  const glowClass = `bg-${baseColor}-500/10`;
-  const textClass = `text-${baseColor}-400`;
-  const borderClass = `border-${baseColor}-500/20`;
-  const iconShadow = `shadow-[0_0_15px_rgba(var(--color-${baseColor}-500),0.3)]`;
+const ACCENT_MAP = {
+  violet: {
+    borderHover: "hover:border-violet-500/35",
+    iconBox: "bg-violet-500/15 border-violet-500/25 text-violet-400",
+    glow: "bg-violet-500/20",
+    badgePositive: "bg-violet-500/15 border-violet-500/25 text-violet-300",
+  },
+  cyan: {
+    borderHover: "hover:border-cyan-500/35",
+    iconBox: "bg-cyan-500/15 border-cyan-500/25 text-cyan-400",
+    glow: "bg-cyan-500/20",
+    badgePositive: "bg-cyan-500/15 border-cyan-500/25 text-cyan-300",
+  },
+  emerald: {
+    borderHover: "hover:border-emerald-500/35",
+    iconBox: "bg-emerald-500/15 border-emerald-500/25 text-emerald-400",
+    glow: "bg-emerald-500/20",
+    badgePositive: "bg-emerald-500/15 border-emerald-500/25 text-emerald-300",
+  },
+  indigo: {
+    borderHover: "hover:border-indigo-500/35",
+    iconBox: "bg-indigo-500/15 border-indigo-500/25 text-indigo-400",
+    glow: "bg-indigo-500/20",
+    badgePositive: "bg-indigo-500/15 border-indigo-500/25 text-indigo-300",
+  },
+};
+
+export default function StatCard({
+  title,
+  value,
+  subtitle,
+  badgeText,
+  badgeTone = "neutral",
+  icon,
+  accent = "violet",
+  to = "/ai",
+  loading = false,
+}) {
+  const styles = ACCENT_MAP[accent] || ACCENT_MAP.violet;
+
+  const badgeStyle =
+    badgeTone === "positive"
+      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+      : badgeTone === "warning"
+        ? "bg-amber-500/15 border-amber-500/30 text-amber-300"
+        : badgeTone === "accent"
+          ? styles.badgePositive
+          : "bg-white/[0.04] border-white/10 text-gray-300";
 
   return (
-    <div className={`relative group overflow-hidden rounded-2xl bg-[#0B101A]/90 backdrop-blur-2xl border border-white/5 hover:border-white/15 transition-all duration-500 p-5 flex flex-col shadow-xl`}>
-      
-      {/* Background Subtle Gradient Overlay */}
-      <div className={`absolute inset-0 bg-linear-to-br ${color} opacity-0 group-hover:opacity-5 transition-opacity duration-500`} />
-      
-      {/* Abstract Animated Glow */}
-      <div className={`absolute -right-6 -top-6 w-24 h-24 rounded-full blur-2xl opacity-10 group-hover:opacity-30 group-hover:scale-150 transition-all duration-700 ${color.replace('from-', 'bg-').split(' ')[0]}`} />
+    <Link
+      to={to}
+      className={`group relative overflow-hidden rounded-2xl bg-[#0B101A]/90 border border-[#1e2434] ${styles.borderHover} transition-all duration-300 p-4 sm:p-5 flex flex-col justify-between shadow-xl hover:-translate-y-0.5`}
+    >
+      {/* Subtle Ambient Corner Glow */}
+      <div
+        className={`absolute -right-8 -top-8 w-24 h-24 rounded-full blur-2xl opacity-15 group-hover:opacity-35 transition-opacity duration-500 pointer-events-none ${styles.glow}`}
+      />
 
-      <div className="flex items-start justify-between relative z-10 mb-4">
-        {/* Icon Area with Pro styling */}
-        <div className={`w-12 h-12 rounded-[14px] flex items-center justify-center shrink-0 border bg-black/40 backdrop-blur-md shadow-inner transition-transform group-hover:-translate-y-1 ${textClass} ${borderClass}`}>
-           <div className={`absolute inset-0 rounded-[14px] blur-[8px] opacity-40 transition-opacity group-hover:opacity-80 mix-blend-screen bg-linear-to-br ${color}`} />
-           <div className="relative z-20">
-             {icon}
-           </div>
+      <div className="flex items-start justify-between relative z-10 mb-3">
+        <div
+          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-transform duration-300 group-hover:scale-105 ${styles.iconBox}`}
+        >
+          {icon}
         </div>
 
-        {/* Mock Trend Chart/Chip */}
-        <div className="flex items-center gap-1 bg-white/5 border border-white/10 px-2 py-1 rounded-md">
-           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-400">
-             <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
-             <polyline points="16 7 22 7 22 13"></polyline>
-           </svg>
-           <span className="text-[10px] font-bold text-gray-300">12%</span>
+        <div className="flex items-center gap-1.5">
+          {badgeText && (
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono ${badgeStyle}`}
+            >
+              {badgeText}
+            </span>
+          )}
+          <ArrowUpRight
+            size={14}
+            className="text-gray-600 group-hover:text-gray-300 transition-colors"
+          />
         </div>
       </div>
 
-      {/* Text Area */}
       <div className="relative z-10 mt-auto">
-        <p className="text-[28px] font-bold tracking-tight text-white leading-none mb-1">
-          {value}
-        </p>
-        <div className="flex items-center justify-between">
-          <h3 className="text-[12px] font-semibold text-gray-400 uppercase tracking-wider">{title}</h3>
-        </div>
+        {loading ? (
+          <div className="space-y-2 animate-pulse">
+            <div className="h-7 w-16 rounded-lg bg-white/10" />
+            <div className="h-3 w-28 rounded bg-white/5" />
+          </div>
+        ) : (
+          <>
+            <p className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-white leading-none mb-1.5 font-mono">
+              {value}
+            </p>
+            <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="text-[11px] text-gray-500 mt-1 truncate">
+                {subtitle}
+              </p>
+            )}
+          </>
+        )}
       </div>
-
-    </div>
+    </Link>
   );
 }
