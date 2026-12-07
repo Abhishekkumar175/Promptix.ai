@@ -45,6 +45,7 @@ export function useApi() {
   return {
     get: (url) => authFetch(url),
     post: (url, body) => authFetch(url, { method: "POST", body: JSON.stringify(body) }),
+    patch: (url, body) => authFetch(url, { method: "PATCH", body: JSON.stringify(body) }),
     del: (url) => authFetch(url, { method: "DELETE" }),
     authFetch, // Expose for custom requests like FormData
     /**
