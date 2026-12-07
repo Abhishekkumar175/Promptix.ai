@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Bot, Copy, Check, RotateCcw } from "lucide-react";
+import { Sparkles, Bot, Copy, Check, RotateCcw, ArrowDown } from "lucide-react";
 import MarkdownRenderer from "./MarkdownRenderer";
 
 function AssistantMessage({ msg, isLast, onRegenerate }) {
@@ -84,12 +84,42 @@ export default function ChatWindow({
   onRegenerate,
 }) {
   const scrollContainerRef = useRef(null);
+  const isNearBottomRef = useRef(true);
+  const prevMsgCountRef = useRef(0);
+  const [showScrollButton, setShowScrollButton] = useState(false);
 
-  // Auto-scroll inside ChatWindow container ONLY (never outer page)
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom < 100;
+    setShowScrollButton(distanceFromBottom > 180);
+  };
+
+  const scrollToBottom = (behavior = "smooth") => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollButton(false);
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
+
+  // Smart auto-scroll: follow new user sends or tokens ONLY if user hasn't scrolled up to read
   useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTo({
-        top: scrollContainerRef.current.scrollHeight,
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const newMsgAdded = messages.length > prevMsgCountRef.current;
+    const latestIsUser = messages.at(-1)?.role === "user";
+    prevMsgCountRef.current = messages.length;
+
+    if (newMsgAdded && latestIsUser) {
+      isNearBottomRef.current = true;
+    }
+
+    if (isNearBottomRef.current) {
+      el.scrollTo({
+        top: el.scrollHeight,
         behavior: isStreaming ? "auto" : "smooth",
       });
     }
@@ -108,10 +138,12 @@ export default function ChatWindow({
   }
 
   return (
-    <div
-      ref={scrollContainerRef}
-      className="flex-1 min-h-0 overflow-y-auto w-full no-scrollbar px-4 sm:px-6"
-    >
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="flex-1 min-h-0 overflow-y-auto w-full no-scrollbar px-4 sm:px-6"
+      >
       {messages.length === 0 ? (
         // ── EMPTY STATE ──
         <div className="h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center px-4 py-8">
@@ -186,6 +218,19 @@ export default function ChatWindow({
             </div>
           )}
         </div>
+      )}
+      </div>
+
+      {/* Scroll to Bottom Floating Pill */}
+      {showScrollButton && messages.length > 0 && (
+        <button
+          onClick={() => scrollToBottom("smooth")}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0F1523]/95 hover:bg-violet-600/90 border border-white/15 text-xs font-medium text-gray-200 hover:text-white shadow-xl backdrop-blur-md transition-all cursor-pointer"
+          title="Jump to latest messages"
+        >
+          <ArrowDown size={13} />
+          <span>Scroll to bottom</span>
+        </button>
       )}
     </div>
   );
