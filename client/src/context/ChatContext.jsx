@@ -165,50 +165,66 @@ export function ChatProvider({ children }) {
         controller.signal
       );
       const decoder = new TextDecoder();
+      let sseBuffer = "";
+
+      const processSseLine = (rawLine) => {
+        const line = rawLine.trim();
+        if (!line.startsWith("data: ")) return;
+        try {
+          const data = JSON.parse(line.slice(6));
+          if (data.type === "token") {
+            setMessages((prev) => {
+              const lastIdx = prev.length - 1;
+              if (lastIdx < 0 || prev[lastIdx].role !== "assistant") return prev;
+              const updated = [...prev];
+              updated[lastIdx] = {
+                ...updated[lastIdx],
+                content: updated[lastIdx].content + data.content,
+              };
+              return updated;
+            });
+          } else if (data.type === "done") {
+            setMessages((prev) =>
+              prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+            );
+            // Refresh thread title in case backend auto-titled it
+            loadThreads();
+          } else if (data.type === "error") {
+            setMessages((prev) => {
+              const lastIdx = prev.length - 1;
+              if (lastIdx < 0 || prev[lastIdx].role !== "assistant") return prev;
+              const updated = [...prev];
+              updated[lastIdx] = {
+                ...updated[lastIdx],
+                content: data.message || "⚠️ Sorry, something went wrong. Please try again.",
+                streaming: false,
+              };
+              return updated;
+            });
+          }
+        } catch {
+          /* skip malformed SSE payload */
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const lines = decoder.decode(value, { stream: true }).split("\n");
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split("\n");
+        // Retain incomplete trailing line across chunk boundaries
+        sseBuffer = lines.pop() || "";
+
         for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const data = JSON.parse(line.slice(6));
-            if (data.type === "token") {
-              setMessages((prev) => {
-                const lastIdx = prev.length - 1;
-                if (lastIdx < 0 || prev[lastIdx].role !== "assistant") return prev;
-                const updated = [...prev];
-                updated[lastIdx] = {
-                  ...updated[lastIdx],
-                  content: updated[lastIdx].content + data.content,
-                };
-                return updated;
-              });
-            } else if (data.type === "done") {
-              setMessages((prev) =>
-                prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
-              );
-              // Refresh thread title in case backend auto-titled it
-              loadThreads();
-            } else if (data.type === "error") {
-              setMessages((prev) => {
-                const lastIdx = prev.length - 1;
-                if (lastIdx < 0 || prev[lastIdx].role !== "assistant") return prev;
-                const updated = [...prev];
-                updated[lastIdx] = {
-                  ...updated[lastIdx],
-                  content: data.message || "⚠️ Sorry, something went wrong. Please try again.",
-                  streaming: false,
-                };
-                return updated;
-              });
-            }
-          } catch {
-            /* skip malformed line */
-          }
+          processSseLine(line);
         }
+      }
+
+      // Flush any trailing buffered bytes after stream closes
+      sseBuffer += decoder.decode();
+      if (sseBuffer.trim()) {
+        processSseLine(sseBuffer);
       }
     } catch (err) {
       if (err.name === "AbortError") {
