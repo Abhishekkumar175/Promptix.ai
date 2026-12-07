@@ -9,11 +9,12 @@ export function ChatProvider({ children }) {
   const [threads, setThreads] = useState([]);
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [persona, setPersona] = useState("general");
+  const [followUps, setFollowUps] = useState([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingThreads, setIsLoadingThreads] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
 
-  // Ref to hold the active AbortController for cancelling in-flight streams
   const abortControllerRef = useRef(null);
 
   // ── Stop active generation ──
@@ -34,7 +35,6 @@ export function ChatProvider({ children }) {
       setIsLoadingThreads(true);
       const { threads: data } = await api.get("/api/chat/threads");
       setThreads(data || []);
-      // Auto-select first thread if none active
       if (data && data.length > 0 && !activeThreadId) {
         selectThread(data[0].id);
       }
@@ -52,19 +52,19 @@ export function ChatProvider({ children }) {
   // ── Select a thread and load its messages ──
   const selectThread = useCallback(async (threadId) => {
     if (threadId === activeThreadId) return;
-    // If currently streaming, stop it before switching
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
+    setFollowUps([]);
 
     setActiveThreadId(threadId);
     setMessages([]);
     try {
       setIsLoadingMessages(true);
       const { messages: data } = await api.get(`/api/chat/threads/${threadId}/messages`);
-      setMessages((data || []).map(m => ({
+      setMessages((data || []).map((m) => ({
         ...m,
         role: m.role === "model" ? "assistant" : m.role,
       })));
@@ -77,16 +77,16 @@ export function ChatProvider({ children }) {
 
   // ── Create new chat ──
   const createNewChat = useCallback(async () => {
-    // If currently streaming, stop it before creating new chat
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
+    setFollowUps([]);
 
     try {
       const { thread } = await api.post("/api/chat/threads", { title: "New Chat" });
-      setThreads(prev => [thread, ...prev]);
+      setThreads((prev) => [thread, ...prev]);
       setActiveThreadId(thread.id);
       setMessages([]);
       return thread;
@@ -95,13 +95,29 @@ export function ChatProvider({ children }) {
     }
   }, [api]);
 
+  // ── Rename a thread ──
+  const renameThread = useCallback(async (id, newTitle) => {
+    const trimmed = newTitle?.trim();
+    if (!trimmed) return;
+    setThreads((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, title: trimmed } : t))
+    );
+    try {
+      await api.patch(`/api/chat/threads/${id}`, { title: trimmed });
+    } catch (err) {
+      console.error("Failed to rename thread:", err);
+      loadThreads();
+    }
+  }, [api, loadThreads]);
+
   // ── Delete a thread ──
   const deleteThread = useCallback(async (id) => {
     try {
       await api.del(`/api/chat/threads/${id}`);
-      setThreads(prev => {
-        const remaining = prev.filter(t => t.id !== id);
+      setThreads((prev) => {
+        const remaining = prev.filter((t) => t.id !== id);
         if (activeThreadId === id) {
+          setFollowUps([]);
           if (remaining.length > 0) {
             selectThread(remaining[0].id);
           } else {
@@ -116,15 +132,20 @@ export function ChatProvider({ children }) {
     }
   }, [activeThreadId, api, selectThread]);
 
-  // ── Send message and stream AI response ──
-  const sendMessage = useCallback(async ({ content, isRegenerate = false }) => {
+  // ── Send message / regenerate / edit-and-resend and stream AI response ──
+  const sendMessage = useCallback(async ({
+    content,
+    isRegenerate = false,
+    editMessageIndex = null,
+    editMessageId = null,
+  }) => {
     if (!content.trim() || isStreaming) return;
 
     let threadId = activeThreadId;
     if (!threadId) {
       try {
         const { thread } = await api.post("/api/chat/threads", { title: content.slice(0, 60) });
-        setThreads(prev => [thread, ...prev]);
+        setThreads((prev) => [thread, ...prev]);
         setActiveThreadId(thread.id);
         threadId = thread.id;
       } catch (err) {
@@ -133,12 +154,18 @@ export function ChatProvider({ children }) {
       }
     }
 
-    // Set up AbortController for cancel capability
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    setFollowUps([]);
 
-    if (isRegenerate) {
-      // For regeneration: pop the last assistant message and place a fresh streaming one
+    if (editMessageIndex !== null && editMessageIndex >= 0) {
+      // Truncate local conversation up to edited message and start fresh AI stream
+      setMessages((prev) => [
+        ...prev.slice(0, editMessageIndex),
+        { role: "user", content, id: Date.now() },
+        { role: "assistant", content: "", id: Date.now() + 1, streaming: true },
+      ]);
+    } else if (isRegenerate) {
       setMessages((prev) => {
         const list = [...prev];
         if (list.length > 0 && list[list.length - 1].role === "assistant") {
@@ -150,7 +177,6 @@ export function ChatProvider({ children }) {
         ];
       });
     } else {
-      // Normal send: optimistic user message + empty assistant placeholder
       const userMsg = { role: "user", content, id: Date.now() };
       const assistantMsg = { role: "assistant", content: "", id: Date.now() + 1, streaming: true };
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -161,7 +187,12 @@ export function ChatProvider({ children }) {
     try {
       const reader = await api.stream(
         `/api/chat/threads/${threadId}/stream`,
-        { message: content, regenerate: isRegenerate },
+        {
+          message: content,
+          regenerate: isRegenerate,
+          persona,
+          editMessageId,
+        },
         controller.signal
       );
       const decoder = new TextDecoder();
@@ -184,11 +215,29 @@ export function ChatProvider({ children }) {
               return updated;
             });
           } else if (data.type === "done") {
-            setMessages((prev) =>
-              prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
-            );
-            // Refresh thread title in case backend auto-titled it
+            setMessages((prev) => {
+              const updated = [...prev];
+              const lastIdx = updated.length - 1;
+              if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
+                updated[lastIdx] = {
+                  ...updated[lastIdx],
+                  id: data.assistantMessageId || updated[lastIdx].id,
+                  streaming: false,
+                };
+              }
+              if (data.userMessageId && lastIdx - 1 >= 0 && updated[lastIdx - 1].role === "user") {
+                updated[lastIdx - 1] = {
+                  ...updated[lastIdx - 1],
+                  id: data.userMessageId,
+                };
+              }
+              return updated.map((m) => (m.streaming ? { ...m, streaming: false } : m));
+            });
             loadThreads();
+          } else if (data.type === "followups") {
+            if (Array.isArray(data.suggestions)) {
+              setFollowUps(data.suggestions);
+            }
           } else if (data.type === "error") {
             setMessages((prev) => {
               const lastIdx = prev.length - 1;
@@ -213,7 +262,6 @@ export function ChatProvider({ children }) {
 
         sseBuffer += decoder.decode(value, { stream: true });
         const lines = sseBuffer.split("\n");
-        // Retain incomplete trailing line across chunk boundaries
         sseBuffer = lines.pop() || "";
 
         for (const line of lines) {
@@ -221,14 +269,12 @@ export function ChatProvider({ children }) {
         }
       }
 
-      // Flush any trailing buffered bytes after stream closes
       sseBuffer += decoder.decode();
       if (sseBuffer.trim()) {
         processSseLine(sseBuffer);
       }
     } catch (err) {
       if (err.name === "AbortError") {
-        // User voluntarily stopped generation — leave content as is, turn off streaming
         return;
       }
       console.error("Stream error:", err);
@@ -247,7 +293,7 @@ export function ChatProvider({ children }) {
       setIsStreaming(false);
       abortControllerRef.current = null;
     }
-  }, [activeThreadId, api, isStreaming, loadThreads]);
+  }, [activeThreadId, api, isStreaming, loadThreads, persona]);
 
   // ── Regenerate response for the last user prompt ──
   const regenerateLastResponse = useCallback(() => {
@@ -258,6 +304,21 @@ export function ChatProvider({ children }) {
     }
   }, [isStreaming, messages, sendMessage]);
 
+  // ── Edit & Resend an earlier user message ──
+  const editAndResendMessage = useCallback(
+    (msgIndex, newContent) => {
+      if (isStreaming || !newContent.trim()) return;
+      const targetMsg = messages[msgIndex];
+      if (!targetMsg || targetMsg.role !== "user") return;
+      sendMessage({
+        content: newContent.trim(),
+        editMessageIndex: msgIndex,
+        editMessageId: typeof targetMsg.id === "string" ? targetMsg.id : null,
+      });
+    },
+    [isStreaming, messages, sendMessage]
+  );
+
   return (
     <ChatContext.Provider
       value={{
@@ -266,16 +327,21 @@ export function ChatProvider({ children }) {
         setActiveThreadId,
         messages,
         setMessages,
+        persona,
+        setPersona,
+        followUps,
         isStreaming,
         isLoadingThreads,
         isLoadingMessages,
         loadThreads,
         selectThread,
         createNewChat,
+        renameThread,
         deleteThread,
         sendMessage,
         stopGeneration,
         regenerateLastResponse,
+        editAndResendMessage,
       }}
     >
       {children}
