@@ -9,25 +9,44 @@ import {
   X,
   MessageSquare,
   Trash2,
-  Sparkles,
   MessagesSquare,
-  Clock
+  Clock,
+  Search,
+  Pencil,
+  Check,
+  Download,
+  Sparkles,
+  Code2,
+  GraduationCap,
+  Cpu,
 } from "lucide-react";
+
+const PERSONAS = [
+  { id: "general", label: "General", icon: Sparkles },
+  { id: "architect", label: "Code Architect", icon: Code2 },
+  { id: "tutor", label: "Concise Tutor", icon: GraduationCap },
+  { id: "system", label: "System Designer", icon: Cpu },
+];
 
 export default function ChatPage() {
   const {
     threads,
     activeThreadId,
     messages,
+    persona,
+    setPersona,
+    followUps,
     isStreaming,
     isLoadingMessages,
     isLoadingThreads,
     sendMessage,
     selectThread,
     createNewChat,
+    renameThread,
     deleteThread,
     stopGeneration,
     regenerateLastResponse,
+    editAndResendMessage,
   } = useChat();
 
   const location = useLocation();
@@ -35,6 +54,10 @@ export default function ChatPage() {
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [prefillPrompt, setPrefillPrompt] = useState("");
+  const [threadSearch, setThreadSearch] = useState("");
+  const [editingThreadId, setEditingThreadId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState("");
+
   const activeThread = threads.find((t) => t.id === activeThreadId);
 
   // Consume prompt or deep-linked threadId passed via router state
@@ -56,13 +79,20 @@ export default function ChatPage() {
   // Close drawer on Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") setIsDrawerOpen(false);
+      if (e.key === "Escape") {
+        if (editingThreadId) {
+          setEditingThreadId(null);
+        } else {
+          setIsDrawerOpen(false);
+        }
+      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [editingThreadId]);
 
   const handleSelectThread = (threadId) => {
+    if (editingThreadId === threadId) return;
     selectThread(threadId);
     setIsDrawerOpen(false);
   };
@@ -72,19 +102,55 @@ export default function ChatPage() {
     setIsDrawerOpen(false);
   };
 
+  const handleStartRename = (chat, e) => {
+    e.stopPropagation();
+    setEditingThreadId(chat.id);
+    setEditingTitle(chat.title || "");
+  };
+
+  const handleSaveRename = (e) => {
+    e?.stopPropagation();
+    if (editingThreadId && editingTitle.trim()) {
+      renameThread(editingThreadId, editingTitle);
+    }
+    setEditingThreadId(null);
+  };
+
+  const handleExportMarkdown = () => {
+    if (!messages.length) return;
+    const title = activeThread?.title || "Promptix Chat";
+    const lines = [`# ${title}\n`, `_Exported from Promptix.ai_\n\n---\n`];
+    for (const m of messages) {
+      const speaker = m.role === "user" ? "You" : "Promptix AI";
+      lines.push(`\n## ${speaker}\n\n${m.content}\n`);
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const safeName = title.replace(/[^a-z0-9_-]/gi, "_").slice(0, 48) || "promptix_chat";
+    a.href = url;
+    a.download = `${safeName}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredThreads = threads.filter((t) =>
+    (t.title || "").toLowerCase().includes(threadSearch.trim().toLowerCase())
+  );
+
   return (
-    <div className="h-full w-full flex flex-col bg-[#030712] overflow-hidden text-white relative">
+    <div className="h-full w-full flex flex-col bg-[#050812] overflow-hidden text-white relative">
       {/* Background ambient glows */}
       <div className="absolute top-0 right-1/4 w-[400px] h-[400px] bg-violet-600/10 rounded-full blur-[120px] pointer-events-none z-0" />
       <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[120px] pointer-events-none z-0" />
 
       {/* TOP HEADER BAR */}
-      <header className="h-14 px-4 sm:px-6 border-b border-white/5 bg-[#050812]/80 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
+      <header className="min-h-14 px-4 sm:px-6 py-2 border-b border-[#1e2434] bg-[#050812]/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
           {/* History Drawer Trigger Button */}
           <button
             onClick={() => setIsDrawerOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-violet-500/30 text-gray-300 hover:text-white text-xs font-medium transition-all shadow-xs cursor-pointer group"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-violet-500/30 text-gray-300 hover:text-white text-xs font-medium transition-all shadow-xs cursor-pointer group shrink-0"
             title="Open Chat History"
           >
             <History size={14} className="text-violet-400 group-hover:rotate-[-25deg] transition-transform duration-300" />
@@ -100,14 +166,47 @@ export default function ChatPage() {
 
           {/* Active Conversation Title */}
           <div className="min-w-0 flex items-center gap-2">
-            <h1 className="text-sm font-semibold text-white truncate max-w-[160px] sm:max-w-xs md:max-w-md">
+            <h1 className="text-sm font-semibold text-white truncate max-w-[140px] sm:max-w-[200px] md:max-w-xs">
               {activeThread?.title || "New Chat"}
             </h1>
           </div>
         </div>
 
-        {/* Right Action: New Chat */}
-        <div className="flex items-center gap-2">
+        {/* Center/Right: AI Persona Mode Selector + Export + New Chat */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#0B101A] border border-[#1e2434]">
+            {PERSONAS.map((p) => {
+              const Icon = p.icon;
+              const active = persona === p.id;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => setPersona(p.id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    active
+                      ? "bg-violet-600/25 text-violet-200 border border-violet-500/35 shadow-xs"
+                      : "text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                  title={`Switch mode to ${p.label}`}
+                >
+                  <Icon size={12} className={active ? "text-violet-400" : "text-gray-500"} />
+                  <span>{p.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {messages.length > 0 && (
+            <button
+              onClick={handleExportMarkdown}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all cursor-pointer"
+              title="Export chat as Markdown (.md)"
+            >
+              <Download size={13} className="text-violet-400" />
+              <span className="hidden sm:inline">Export .md</span>
+            </button>
+          )}
+
           <button
             onClick={handleCreateNewChat}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-200 hover:text-white bg-white/5 hover:bg-violet-600/20 border border-white/10 hover:border-violet-500/30 rounded-xl transition-all shadow-xs cursor-pointer"
@@ -119,14 +218,38 @@ export default function ChatPage() {
         </div>
       </header>
 
+      {/* Mobile Persona Bar */}
+      <div className="md:hidden px-4 py-2 border-b border-[#1e2434] bg-[#050812]/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 z-10">
+        {PERSONAS.map((p) => {
+          const Icon = p.icon;
+          const active = persona === p.id;
+          return (
+            <button
+              key={p.id}
+              onClick={() => setPersona(p.id)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                active
+                  ? "bg-violet-600/25 text-violet-200 border border-violet-500/35"
+                  : "bg-[#0B101A] text-gray-400 border border-white/5"
+              }`}
+            >
+              <Icon size={12} />
+              <span>{p.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* MAIN CHAT CANVAS */}
       <div className="flex-1 min-h-0 flex flex-col relative z-10 overflow-hidden">
         <ChatWindow
           messages={messages}
+          followUps={followUps}
           isStreaming={isStreaming}
           isLoadingMessages={isLoadingMessages}
           onSendPrompt={sendMessage}
           onRegenerate={regenerateLastResponse}
+          onEditResend={editAndResendMessage}
         />
         <div className="p-3 sm:p-4 md:p-5 w-full max-w-2xl mx-auto shrink-0">
           <ChatInput
@@ -148,7 +271,7 @@ export default function ChatPage() {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 w-[320px] max-w-[85vw] bg-[#070b16] border-r border-[#1e2434] z-50 flex flex-col shadow-2xl transition-transform duration-300 ease-in-out ${
+        className={`fixed inset-y-0 left-0 w-[330px] max-w-[85vw] bg-[#070b16] border-r border-[#1e2434] z-50 flex flex-col shadow-2xl transition-transform duration-300 ease-in-out ${
           isDrawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -173,8 +296,8 @@ export default function ChatPage() {
           </button>
         </div>
 
-        {/* New Chat Action */}
-        <div className="p-4 pb-2 shrink-0">
+        {/* New Chat + Search */}
+        <div className="p-4 pb-2 space-y-2.5 shrink-0">
           <button
             onClick={handleCreateNewChat}
             className="w-full relative group overflow-hidden rounded-xl bg-linear-to-r from-violet-600 to-indigo-600 p-[1px] shadow-lg shadow-violet-600/20 cursor-pointer"
@@ -184,14 +307,36 @@ export default function ChatPage() {
               <span>Start New Chat</span>
             </div>
           </button>
+
+          <div className="relative">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input
+              type="text"
+              value={threadSearch}
+              onChange={(e) => setThreadSearch(e.target.value)}
+              placeholder="Search conversations..."
+              className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#050812] border border-[#1e2434] focus:border-violet-500/40 outline-none text-xs text-white placeholder:text-gray-500"
+            />
+            {threadSearch && (
+              <button
+                onClick={() => setThreadSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Section Label */}
-        <div className="px-4 pt-3 pb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-500 shrink-0">
+        <div className="px-4 pt-2 pb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-500 shrink-0">
           <span className="flex items-center gap-1.5">
             <Clock size={11} />
             Recent Conversations
           </span>
+          {threadSearch && (
+            <span className="font-mono text-violet-400">{filteredThreads.length} found</span>
+          )}
         </div>
 
         {/* Scrollable Threads List */}
@@ -202,44 +347,97 @@ export default function ChatPage() {
                 <div key={i} className="h-10 rounded-xl bg-white/[0.04] animate-pulse" />
               ))}
             </div>
-          ) : threads.length === 0 ? (
+          ) : filteredThreads.length === 0 ? (
             <div className="text-center py-12 px-4">
               <MessageSquare size={28} className="mx-auto text-gray-600 mb-2 opacity-50" />
-              <p className="text-xs text-gray-400 font-medium">No previous chats</p>
-              <p className="text-[11px] text-gray-600 mt-1">Start a new conversation anytime.</p>
+              <p className="text-xs text-gray-400 font-medium">
+                {threadSearch ? "No matching chats" : "No previous chats"}
+              </p>
+              <p className="text-[11px] text-gray-600 mt-1">
+                {threadSearch ? "Try another keyword." : "Start a new conversation anytime."}
+              </p>
             </div>
           ) : (
-            threads.map((chat) => {
+            filteredThreads.map((chat) => {
               const isActive = activeThreadId === chat.id;
+              const isEditing = editingThreadId === chat.id;
+
               return (
                 <div
                   key={chat.id}
                   onClick={() => handleSelectThread(chat.id)}
-                  className={`group flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${
+                  className={`group flex items-center gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${
                     isActive
                       ? "bg-violet-600/20 text-white font-medium border border-violet-500/30 shadow-[0_0_15px_rgba(139,92,246,0.15)]"
                       : "text-gray-300 hover:text-white hover:bg-white/[0.05] border border-transparent"
                   }`}
                 >
                   <MessageSquare
-                    size={15}
+                    size={14}
                     className={`shrink-0 transition-colors ${
                       isActive ? "text-violet-400" : "text-gray-500 group-hover:text-gray-300"
                     }`}
                   />
-                  <span className="truncate flex-1 text-xs tracking-wide">{chat.title}</span>
 
-                  {/* Delete button */}
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteThread(chat.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all cursor-pointer"
-                    title="Delete chat"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  {isEditing ? (
+                    <div
+                      className="flex items-center gap-1 flex-1 min-w-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        autoFocus
+                        type="text"
+                        value={editingTitle}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleSaveRename(e);
+                          if (e.key === "Escape") setEditingThreadId(null);
+                        }}
+                        className="flex-1 min-w-0 px-2 py-1 rounded-md bg-[#050812] border border-violet-500/50 text-xs text-white outline-none"
+                      />
+                      <button
+                        onClick={handleSaveRename}
+                        className="p-1 text-emerald-400 hover:bg-emerald-500/15 rounded cursor-pointer"
+                        title="Save title"
+                      >
+                        <Check size={13} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingThreadId(null);
+                        }}
+                        className="p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded cursor-pointer"
+                        title="Cancel"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="truncate flex-1 text-xs tracking-wide">{chat.title}</span>
+
+                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                        <button
+                          onClick={(e) => handleStartRename(chat, e)}
+                          className="p-1 text-gray-400 hover:text-violet-300 hover:bg-violet-500/15 rounded-lg transition-all cursor-pointer"
+                          title="Rename chat"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteThread(chat.id);
+                          }}
+                          className="p-1 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all cursor-pointer"
+                          title="Delete chat"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })
