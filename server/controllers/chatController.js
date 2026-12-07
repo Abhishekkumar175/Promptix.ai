@@ -1,5 +1,9 @@
 import sql from "../configs/db.js";
-import { streamChat, toAIHistory } from "../services/aiService.js";
+import {
+  streamChat,
+  toAIHistory,
+  generateFollowUpSuggestions,
+} from "../services/aiService.js";
 
 const MAX_CONTEXT_MESSAGES = 20;
 
@@ -32,6 +36,34 @@ export const createThread = async (req, res) => {
       RETURNING *
     `;
     res.json({ success: true, thread });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// ─── PATCH /api/chat/threads/:threadId ─── Rename a thread
+export const renameThread = async (req, res) => {
+  try {
+    const { userId } = req.auth();
+    const { threadId } = req.params;
+    const { title } = req.body;
+
+    if (!title || !title.trim()) {
+      return res.status(400).json({ success: false, message: "Title is required." });
+    }
+
+    const [updated] = await sql`
+      UPDATE chat_threads
+      SET title = ${title.trim().slice(0, 120)}, updated_at = NOW()
+      WHERE id = ${threadId} AND user_id = ${userId}
+      RETURNING id, title, model, created_at, updated_at
+    `;
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: "Thread not found." });
+    }
+
+    res.json({ success: true, thread: updated });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -79,7 +111,12 @@ export const deleteThread = async (req, res) => {
 export const streamMessage = async (req, res) => {
   const { userId } = req.auth();
   const { threadId } = req.params;
-  const { message, regenerate = false } = req.body;
+  const {
+    message,
+    regenerate = false,
+    persona = "general",
+    editMessageId = null,
+  } = req.body;
 
   if (!message?.trim()) {
     return res.status(400).json({ success: false, message: "Message is required" });
@@ -107,7 +144,30 @@ export const streamMessage = async (req, res) => {
   });
 
   try {
-    if (regenerate) {
+    let userMessageId = null;
+
+    if (editMessageId) {
+      // Edit & Resend: truncate target message and all subsequent messages in this thread
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (uuidRegex.test(editMessageId)) {
+        const [target] = await sql`
+          SELECT created_at FROM chat_messages
+          WHERE id = ${editMessageId} AND thread_id = ${threadId}
+        `;
+        if (target) {
+          await sql`
+            DELETE FROM chat_messages
+            WHERE thread_id = ${threadId} AND created_at >= ${target.created_at}
+          `;
+        }
+      }
+      const [insertedUser] = await sql`
+        INSERT INTO chat_messages (thread_id, role, content)
+        VALUES (${threadId}, 'user', ${message})
+        RETURNING id
+      `;
+      userMessageId = insertedUser?.id || null;
+    } else if (regenerate) {
       await sql`
         DELETE FROM chat_messages
         WHERE id = (
@@ -118,14 +178,15 @@ export const streamMessage = async (req, res) => {
         )
       `;
     } else {
-      await sql`
+      const [insertedUser] = await sql`
         INSERT INTO chat_messages (thread_id, role, content)
         VALUES (${threadId}, 'user', ${message})
+        RETURNING id
       `;
+      userMessageId = insertedUser?.id || null;
     }
 
     // Fetch last (MAX_CONTEXT_MESSAGES + 1) messages so we get a bounded sliding window
-    // excluding the current user message at index 0.
     const recentRows = await sql`
       SELECT role, content FROM chat_messages
       WHERE thread_id = ${threadId}
@@ -140,6 +201,7 @@ export const streamMessage = async (req, res) => {
     await streamChat({
       history: aiHistory,
       userMessage: message,
+      persona,
       signal: abortController.signal,
       onChunk: (text) => {
         fullResponse += text;
@@ -149,12 +211,14 @@ export const streamMessage = async (req, res) => {
       },
     });
 
-    // Save response even if user stopped mid-stream (as long as at least 1 character was generated)
+    let assistantMessageId = null;
     if (fullResponse.trim().length > 0) {
-      await sql`
+      const [insertedAi] = await sql`
         INSERT INTO chat_messages (thread_id, role, content)
         VALUES (${threadId}, 'model', ${fullResponse})
+        RETURNING id
       `;
+      assistantMessageId = insertedAi?.id || null;
     }
 
     // Update thread timestamp and auto-title on first exchange
@@ -168,8 +232,27 @@ export const streamMessage = async (req, res) => {
     }
 
     if (!abortController.signal.aborted && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
-      res.end();
+      res.write(
+        `data: ${JSON.stringify({
+          type: "done",
+          userMessageId,
+          assistantMessageId,
+        })}\n\n`
+      );
+
+      // Generate smart follow-up chips asynchronously after signaling done so response finishes with 0 added latency
+      const followUps = await generateFollowUpSuggestions(
+        message,
+        fullResponse,
+        abortController.signal
+      );
+      if (followUps.length > 0 && !abortController.signal.aborted && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ type: "followups", suggestions: followUps })}\n\n`);
+      }
+
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   } catch (err) {
     if (abortController.signal.aborted) {
