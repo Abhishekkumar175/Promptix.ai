@@ -3,6 +3,7 @@ import { auth } from "../middlewares/auth.js";
 import {
   getThreads,
   createThread,
+  renameThread,
   getMessages,
   deleteThread,
   streamMessage,
@@ -13,6 +14,7 @@ const router = express.Router();
 // All routes require auth
 router.get("/threads", auth, getThreads);
 router.post("/threads", auth, createThread);
+router.patch("/threads/:threadId", auth, renameThread);
 router.get("/threads/:threadId/messages", auth, getMessages);
 router.delete("/threads/:threadId", auth, deleteThread);
 router.post("/threads/:threadId/stream", auth, streamMessage);
