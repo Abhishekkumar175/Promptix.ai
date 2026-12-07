@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   FileText,
   Loader2,
@@ -44,6 +44,7 @@ const SAMPLE_ROLES = [
 export default function ResumeReviewPage() {
   const api = useApi();
   const navigate = useNavigate();
+  const location = useLocation();
   const [file, setFile] = useState(null);
   const [role, setRole] = useState("");
   const [loading, setLoading] = useState(false);
@@ -94,6 +95,18 @@ export default function ResumeReviewPage() {
       const res = await api.get("/api/resume/history");
       if (res.success && Array.isArray(res.reviews)) {
         setHistory(res.reviews);
+        if (location.state?.reviewId) {
+          const matched = res.reviews.find((r) => r.id === location.state.reviewId);
+          if (matched?.analysis) {
+            setResult({
+              ...matched.analysis,
+              fileName: matched.file_name,
+              created_at: matched.created_at,
+              id: matched.id,
+            });
+            setActiveTab("overview");
+          }
+        }
       }
     } catch (err) {
       console.warn("Failed to load review history:", err.message);
