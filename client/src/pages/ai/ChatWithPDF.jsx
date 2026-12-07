@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
 import { useApi } from "../../hooks/useApi";
 import MarkdownRenderer from "./chat/MarkdownRenderer";
@@ -48,6 +49,8 @@ function formatBytes(bytes, decimals = 1) {
 export default function ChatWithPDF() {
   const api = useApi();
   const { getToken } = useAuth();
+  const location = useLocation();
+  const requestedFileId = location.state?.fileId;
 
   // Documents state
   const [files, setFiles] = useState([]);
@@ -94,10 +97,12 @@ export default function ChatWithPDF() {
       const res = await api.get("/api/pdf/files");
       if (res.success) {
         setFiles(res.files || []);
-        // If no active file, select the most recent ready file
-        if (!activeFile && res.files && res.files.length > 0) {
-          const firstReady = res.files.find((f) => f.status === "ready") || res.files[0];
-          selectDocument(firstReady);
+        // If deep-linked or no active file, select target/first ready file
+        if (res.files && res.files.length > 0) {
+          const target =
+            (requestedFileId && res.files.find((f) => f.id === requestedFileId)) ||
+            (!activeFile ? res.files.find((f) => f.status === "ready") || res.files[0] : null);
+          if (target) selectDocument(target);
         }
       }
     } catch (err) {
