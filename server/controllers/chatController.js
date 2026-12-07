@@ -1,6 +1,8 @@
 import sql from "../configs/db.js";
 import { streamChat, toAIHistory } from "../services/aiService.js";
 
+const MAX_CONTEXT_MESSAGES = 20;
+
 // ─── GET /api/chat/threads ─── List user's chat threads
 export const getThreads = async (req, res) => {
   try {
@@ -41,7 +43,6 @@ export const getMessages = async (req, res) => {
     const { userId } = req.auth();
     const { threadId } = req.params;
 
-    // Verify thread belongs to user
     const [thread] = await sql`
       SELECT id FROM chat_threads WHERE id = ${threadId} AND user_id = ${userId}
     `;
@@ -84,7 +85,7 @@ export const streamMessage = async (req, res) => {
     return res.status(400).json({ success: false, message: "Message is required" });
   }
 
-  // Verify thread ownership
+  // Verify thread ownership before setting SSE headers
   const [thread] = await sql`
     SELECT id FROM chat_threads WHERE id = ${threadId} AND user_id = ${userId}
   `;
@@ -97,9 +98,16 @@ export const streamMessage = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.flushHeaders();
 
+  // Abort upstream LLM stream immediately if client clicks Stop or disconnects
+  const abortController = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
   try {
     if (regenerate) {
-      // For regeneration: delete the previous assistant response so it gets cleanly replaced
       await sql`
         DELETE FROM chat_messages
         WHERE id = (
@@ -110,50 +118,46 @@ export const streamMessage = async (req, res) => {
         )
       `;
     } else {
-      // Save user message to DB
       await sql`
         INSERT INTO chat_messages (thread_id, role, content)
         VALUES (${threadId}, 'user', ${message})
       `;
     }
 
-    // Load conversation history (last 20 messages for context window)
-    const history = await sql`
-      SELECT role, content FROM chat_messages
-      WHERE thread_id = ${threadId} AND role != 'user' OR (role = 'user' AND content != ${message})
-      ORDER BY created_at ASC
-      LIMIT 20
-    `;
-    // All messages except the one just inserted (Gemini handles it as sendMessage)
-    const prevMessages = await sql`
+    // Fetch last (MAX_CONTEXT_MESSAGES + 1) messages so we get a bounded sliding window
+    // excluding the current user message at index 0.
+    const recentRows = await sql`
       SELECT role, content FROM chat_messages
       WHERE thread_id = ${threadId}
-      ORDER BY created_at ASC
-      OFFSET 0 LIMIT (
-        SELECT COUNT(*) - 1 FROM chat_messages WHERE thread_id = ${threadId}
-      )
+      ORDER BY created_at DESC
+      LIMIT ${MAX_CONTEXT_MESSAGES + 1}
     `;
-
+    const prevMessages = recentRows.slice(1).reverse();
     const aiHistory = toAIHistory(prevMessages);
+
     let fullResponse = "";
 
-    // Stream response from Gemini
     await streamChat({
       history: aiHistory,
       userMessage: message,
+      signal: abortController.signal,
       onChunk: (text) => {
         fullResponse += text;
-        res.write(`data: ${JSON.stringify({ type: "token", content: text })}\n\n`);
+        if (!abortController.signal.aborted && !res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: "token", content: text })}\n\n`);
+        }
       },
     });
 
-    // Save assistant response to DB
-    await sql`
-      INSERT INTO chat_messages (thread_id, role, content)
-      VALUES (${threadId}, 'model', ${fullResponse})
-    `;
+    // Save response even if user stopped mid-stream (as long as at least 1 character was generated)
+    if (fullResponse.trim().length > 0) {
+      await sql`
+        INSERT INTO chat_messages (thread_id, role, content)
+        VALUES (${threadId}, 'model', ${fullResponse})
+      `;
+    }
 
-    // Update thread timestamp and auto-title on first message
+    // Update thread timestamp and auto-title on first exchange
     if (prevMessages.length === 0) {
       const shortTitle = message.slice(0, 60) + (message.length > 60 ? "..." : "");
       await sql`
@@ -163,17 +167,26 @@ export const streamMessage = async (req, res) => {
       await sql`UPDATE chat_threads SET updated_at = NOW() WHERE id = ${threadId}`;
     }
 
-    res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
-    res.end();
-
+    if (!abortController.signal.aborted && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
+      res.end();
+    }
   } catch (err) {
+    if (abortController.signal.aborted) {
+      return;
+    }
     console.error("Stream error:", err);
-    // Detect rate limit / quota errors
-    const isRateLimit = err.message?.includes("Too Many Requests") || err.message?.includes("RESOURCE_EXHAUSTED") || err.status === 429;
-    const userMessage = isRateLimit
+    const isRateLimit =
+      err.message?.includes("Too Many Requests") ||
+      err.message?.includes("RESOURCE_EXHAUSTED") ||
+      err.status === 429;
+    const errorMsg = isRateLimit
       ? "⚠️ The AI is temporarily busy (rate limit). Please wait a moment and try again."
       : `⚠️ Something went wrong: ${err.message?.slice(0, 100) || "Unknown error"}`;
-    res.write(`data: ${JSON.stringify({ type: "error", message: userMessage })}\n\n`);
-    res.end();
+
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ type: "error", message: errorMsg })}\n\n`);
+      res.end();
+    }
   }
 };
