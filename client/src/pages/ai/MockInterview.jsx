@@ -138,13 +138,16 @@ export default function MockInterview() {
   const [elapsedTime, setElapsedTime] = useState(0);
   const chatEndRef = useRef(null);
 
-  // Sync state if coming from resume review navigation
+  // Sync state if coming from resume review or dashboard deep-link
   useEffect(() => {
     if (location.state?.role) {
       setRole(location.state.role);
     }
     if (location.state?.difficulty) {
       setDifficulty(location.state.difficulty);
+    }
+    if (location.state?.sessionId) {
+      handleOpenPastReport({ id: location.state.sessionId });
     }
   }, [location.state]);
 
