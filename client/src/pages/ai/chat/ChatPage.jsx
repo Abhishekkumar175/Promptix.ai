@@ -37,14 +37,17 @@ export default function ChatPage() {
   const [prefillPrompt, setPrefillPrompt] = useState("");
   const activeThread = threads.find((t) => t.id === activeThreadId);
 
-  // Consume prompt passed from Community Prompt Hub
+  // Consume prompt or deep-linked threadId passed via router state
   useEffect(() => {
     if (location.state?.prefillPrompt) {
       setPrefillPrompt(location.state.prefillPrompt);
       createNewChat();
       navigate(location.pathname, { replace: true, state: {} });
+    } else if (location.state?.threadId) {
+      selectThread(location.state.threadId);
+      navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location.state, location.pathname, navigate, createNewChat]);
+  }, [location.state, location.pathname, navigate, createNewChat, selectThread]);
 
   const handlePrefillConsumed = useCallback(() => {
     setPrefillPrompt("");
