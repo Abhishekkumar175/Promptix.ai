@@ -7,6 +7,53 @@ import {
 
 const MAX_CONTEXT_MESSAGES = 20;
 
+// ─── GET /api/chat/init ─── Single round-trip init: threads + active thread messages
+export const getChatInit = async (req, res) => {
+  try {
+    const { userId } = req.auth();
+    const rawId = req.query.threadId || "";
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const requestedId = uuidRegex.test(rawId) ? rawId : null;
+
+    const [row] = await sql`
+      WITH user_threads AS (
+        SELECT id, title, model, created_at, updated_at
+        FROM chat_threads
+        WHERE user_id = ${userId}
+        ORDER BY updated_at DESC
+        LIMIT 50
+      ),
+      target_thread AS (
+        SELECT id
+        FROM user_threads
+        WHERE (${requestedId}::uuid IS NULL OR id = ${requestedId}::uuid)
+        ORDER BY updated_at DESC
+        LIMIT 1
+      ),
+      target_messages AS (
+        SELECT m.id, m.role, m.content, m.created_at
+        FROM chat_messages m
+        INNER JOIN target_thread t ON m.thread_id = t.id
+        ORDER BY m.created_at ASC
+      )
+      SELECT
+        COALESCE((SELECT json_agg(ut ORDER BY ut.updated_at DESC) FROM user_threads ut), '[]'::json) AS threads,
+        (SELECT id FROM target_thread LIMIT 1) AS active_thread_id,
+        COALESCE((SELECT json_agg(tm ORDER BY tm.created_at ASC) FROM target_messages tm), '[]'::json) AS messages
+    `;
+
+    res.json({
+      success: true,
+      threads: row?.threads || [],
+      activeThreadId: row?.active_thread_id || null,
+      messages: row?.messages || [],
+    });
+  } catch (err) {
+    console.error("Chat init error:", err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 // ─── GET /api/chat/threads ─── List user's chat threads
 export const getThreads = async (req, res) => {
   try {
@@ -69,23 +116,20 @@ export const renameThread = async (req, res) => {
   }
 };
 
-// ─── GET /api/chat/threads/:threadId/messages ─── Get messages in a thread
+// ─── GET /api/chat/threads/:threadId/messages ─── Get messages in a thread (single JOIN query)
 export const getMessages = async (req, res) => {
   try {
     const { userId } = req.auth();
     const { threadId } = req.params;
 
-    const [thread] = await sql`
-      SELECT id FROM chat_threads WHERE id = ${threadId} AND user_id = ${userId}
-    `;
-    if (!thread) return res.status(404).json({ success: false, message: "Thread not found" });
-
     const messages = await sql`
-      SELECT id, role, content, created_at
-      FROM chat_messages
-      WHERE thread_id = ${threadId}
-      ORDER BY created_at ASC
+      SELECT m.id, m.role, m.content, m.created_at
+      FROM chat_messages m
+      INNER JOIN chat_threads t ON t.id = m.thread_id
+      WHERE m.thread_id = ${threadId} AND t.user_id = ${userId}
+      ORDER BY m.created_at ASC
     `;
+
     res.json({ success: true, messages });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
