@@ -39,6 +39,7 @@ export default function ChatPage() {
     isStreaming,
     isLoadingMessages,
     isLoadingThreads,
+    ensureChatLoaded,
     sendMessage,
     selectThread,
     createNewChat,
@@ -60,17 +61,20 @@ export default function ChatPage() {
 
   const activeThread = threads.find((t) => t.id === activeThreadId);
 
-  // Consume prompt or deep-linked threadId passed via router state
+  // Lazy-init chat on mount (single /api/chat/init round-trip) and consume router state
   useEffect(() => {
+    const reqThreadId = location.state?.threadId || null;
+    ensureChatLoaded(reqThreadId);
+
     if (location.state?.prefillPrompt) {
       setPrefillPrompt(location.state.prefillPrompt);
       createNewChat();
-      navigate(location.pathname, { replace: true, state: {} });
-    } else if (location.state?.threadId) {
-      selectThread(location.state.threadId);
+    }
+
+    if (location.state?.prefillPrompt || location.state?.threadId) {
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location.state, location.pathname, navigate, createNewChat, selectThread]);
+  }, [location.state]);
 
   const handlePrefillConsumed = useCallback(() => {
     setPrefillPrompt("");
