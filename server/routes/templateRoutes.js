@@ -1,5 +1,5 @@
 import express from "express";
-import { auth } from "../middlewares/auth.js";
+import { auth, authWithProfile } from "../middlewares/auth.js";
 import {
   getTemplates,
   getCategories,
@@ -18,7 +18,7 @@ router.get("/categories", getCategories);
 router.get("/:id", getTemplate);
 
 // Auth required for publishing, liking, using, and deleting
-router.post("/", auth, createTemplate);
+router.post("/", authWithProfile, createTemplate);
 router.post("/:id/like", auth, toggleLikeTemplate);
 router.post("/:id/use", auth, useTemplate);
 router.delete("/:id", auth, deleteTemplate);

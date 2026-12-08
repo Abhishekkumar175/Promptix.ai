@@ -1,6 +1,7 @@
 import express from "express";
 import { auth } from "../middlewares/auth.js";
 import {
+  getChatInit,
   getThreads,
   createThread,
   renameThread,
@@ -12,6 +13,7 @@ import {
 const router = express.Router();
 
 // All routes require auth
+router.get("/init", auth, getChatInit);
 router.get("/threads", auth, getThreads);
 router.post("/threads", auth, createThread);
 router.patch("/threads/:threadId", auth, renameThread);
